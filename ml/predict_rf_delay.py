@@ -1,7 +1,6 @@
 from pathlib import Path
 import joblib
 from common import load_data, select_period, get_client, TEST_START, TEST_END, FEATURES, TARGET_LABEL
-from train_rf_delay import MODEL_NAME
 import clickhouse_connect
 import os
 from sklearn.metrics import average_precision_score
@@ -9,15 +8,28 @@ import pandas as pd
 from datetime import datetime
 
 ARTIFACTS_DIR = Path(__file__).parent / "artifacts"
-MODEL_PATH    = ARTIFACTS_DIR / f"{MODEL_NAME}.joblib"
+MODEL_NAMES = ["rf_delay_final", "gb_delay_final"]
 
 
-def build_results (test, probability_predict):
+def load_test_data():
+    client = get_client()
+    
+    columns = ["Flight_Id", "Flight_Number", "Flight_Date", TARGET_LABEL] + FEATURES
+    column_list = ", ".join(columns)
+    
+    query = f"""
+        SELECT {column_list}
+        FROM features_delay
+        WHERE Flight_Date >= '{TEST_START}' AND Flight_Date <= '{TEST_END}'
+    """
+    return client.query_df(query)
+
+def build_results (test, probability_predict, model_name):
 
     results = test[["Flight_Id", "Flight_Number", "Flight_Date", "Reporting_Airline", "Origin_Airport", "Destination_Airport"]].copy()
     results["Delay_Probability"] = probability_predict
     results["Is_Dep_Delay_Greater_Than_15"] = test[TARGET_LABEL]
-    results["Model_Name"] = "rf_v1"
+    results["Model_Name"] = model_name
     results["Scored_At"] = datetime.now()
 
     return results
@@ -69,36 +81,33 @@ def write_metrics_into_table(model_name, baseline_probability, pr_auc):
 )
 
     metrics = pd.DataFrame({
-        "Model_Name":   model_name,                          #
-        "Metric":       ["pr_auc", "baseline_pr_auc"],
-        "Value":        [pr_auc, baseline_probability],
+        "Model_Name":   model_name,                          
+        "Metric":       ["pr_auc", "baseline_pr_auc", "lift"],
+         "Value":       [pr_auc, baseline_probability, pr_auc / baseline_probability],
         "Evaluated_At": datetime.now()
     })
 
     client.insert_df("model_metrics", metrics)
 
 def main():
-    pipeline = joblib.load(MODEL_PATH)
-
-    df = load_data()
-    test = select_period(df, TEST_START, TEST_END)
-
-    X_test = test[FEATURES]
+    
+    test = load_test_data()
     y_test = test[TARGET_LABEL]
-
-    probability_predict = pipeline.predict_proba(X_test)[:,1]
-    results = build_results(test, probability_predict)
-
-    write_predictions_into_table(MODEL_NAME, results)
-    print(f"{len(X_test)} row written into predictions_delay table")
-
-    #Model metrics
     baseline = y_test.mean()
-    pr_auc = average_precision_score(y_test, probability_predict)
+    
+    for model_name in MODEL_NAMES:
+        pipeline = joblib.load(ARTIFACTS_DIR / f"{model_name}.joblib")
 
-    write_metrics_into_table(MODEL_NAME, baseline, pr_auc)
+        probability_predict = pipeline.predict_proba(test[FEATURES])[:, 1]
 
-    print(f"Written rows into model_metrics")
+        results = build_results(test, probability_predict, model_name)
+        write_predictions_into_table(model_name, results)
+
+        pr_auc = average_precision_score(y_test, probability_predict)
+        write_metrics_into_table(model_name, baseline, pr_auc)
+
+        print(f"{model_name}: {len(results)} row, PR-AUC {pr_auc:.4f}, lift {pr_auc / baseline:.3f}")
+
 
 if __name__ == "__main__":
     main()
