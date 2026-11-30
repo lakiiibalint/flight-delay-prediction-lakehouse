@@ -37,14 +37,26 @@ def run_rf_delay_train(context):
         context.log.error(result.stderr)
         raise Exception ("train_rf_delay.py run failed")
 
-@asset (deps = ["run_rf_delay_train"])
-def run_rf_delay_predict(context):
+@asset (deps = ["features_delay"])
+def run_gb_delay_train(context):
     result = subprocess.run(
-        ["python", "predict_rf_delay.py"],
+        ["python", "train_gb_delay.py"],
+        cwd = "ml",
+        capture_output= True, text = True
+    )
+    context.log.info(result.stdout)
+    if result.returncode != 0 :
+        context.log.error(result.stderr)
+        raise Exception ("train_gb_delay.py run failed")
+
+@asset (deps = ["run_rf_delay_train", "run_gb_delay_train"])
+def run_delay_predict(context):
+    result = subprocess.run(
+        ["python", "predict_delay.py"],
         cwd = "ml",
         capture_output=True, text=True
                             )
     context.log.info(result.stdout)
     if result.returncode != 0 :
         context.log.error(result.stderr)
-        raise Exception ("run_rf_delay_predict.py run failed")
+        raise Exception ("run_delay_predict.py run failed")

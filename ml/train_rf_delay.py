@@ -9,9 +9,10 @@ from common import (
 
 PARAMS = {"random_state" : 42, "n_jobs": -1, "n_estimators": 100, "max_depth": 15, "min_samples_leaf": 50, "max_features": 0.3}
 YEARS = 1
-STEP = "compare"
 FRACTIONS = {"25": 0.25}
 FINAL = True 
+STEP = "final" if FINAL else "compare"  
+
 
 def main():
     df = load_data(YEARS)
