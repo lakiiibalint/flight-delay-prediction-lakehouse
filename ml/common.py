@@ -100,9 +100,9 @@ def record_run(model_name, step, train, validation, features, params, train_seco
         "Train_Start": train["Flight_Date"].min().date(),
         "Train_End": train["Flight_Date"].max().date(),
         "Train_Rows": int(len(train)),
-        "Val_Start": validation["Flight_Date"].min().date(),
-        "Val_End": validation["Flight_Date"].max().date(),
-        "Val_Rows": int(len(validation)),
+        "Val_Start": validation["Flight_Date"].min().date()  if validation is not None else None,
+        "Val_End": validation["Flight_Date"].max().date() if validation is not None else None,
+        "Val_Rows": int(len(validation)) if validation is not None else None,
         "Features": json.dumps(sorted(features)),
         "Params": json.dumps(params, sort_keys=True),
         "Train_Seconds": float(train_seconds),
@@ -157,17 +157,16 @@ def fit_model(model, train, preprocess):
     return pipeline, train_seconds
 
 def report(model_name, n_rows, train_metrics, val_metrics, train_seconds):
-    print(
-        f"{model_name} | rows: {n_rows} | "
-        f"train PR-AUC: {train_metrics['pr_auc']:.3f} | "
-        f"val PR-AUC: {val_metrics['pr_auc']:.3f} "
-        f"(baseline {val_metrics['baseline_pr_auc']:.3f}) | "
-        f"{train_seconds:.1f}s"
-    )
+    text = f"{model_name} | rows: {n_rows} | train PR-AUC: {train_metrics['pr_auc']:.3f}"
+    if val_metrics is not None:
+        text += f" | val PR-AUC: {val_metrics['pr_auc']:.3f} (baseline {val_metrics['baseline_pr_auc']:.3f})"
+    text += f" | {train_seconds:.1f}s"
+    print(text)
 
 def persist(model_name, step, pipeline, train, validation, params, train_seconds, train_metrics, val_metrics):
     joblib.dump(pipeline, ARTIFACTS_DIR / f"{model_name}.joblib")
 
     record_run(model_name, step, train, validation, FEATURES, params, train_seconds)
     record_metrics(model_name, "train", train_metrics)
-    record_metrics(model_name, "validation", val_metrics)
+    if val_metrics is not None:
+        record_metrics(model_name, "validation", val_metrics)
